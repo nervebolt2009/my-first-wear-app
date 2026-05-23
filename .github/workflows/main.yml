@@ -1,0 +1,53 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout Code
+      uses: actions/checkout@v4
+
+    - name: Set up Java JDK 17
+      uses: actions/setup-java@v4
+      with:
+        distribution: 'zulu'
+        java-version: '17'
+
+    - name: Setup Gradle Environment
+      uses: gradle/actions/setup-gradle@v3
+
+    - name: Auto-Generate Security Keystores
+      run: |
+        # Generate the digital signature key
+        keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+        
+        # Safe-check: Copy it to both the root and app directories so the compiler never misses it
+        mkdir -p app
+        cp debug.keystore app/debug.keystore
+        echo "Keystores successfully mapped."
+
+    - name: Bulletproof Gradle Wrapper (Fix Missing or Corrupted Files)
+      run: |
+        echo "Clearing potentially broken or corrupted wrapper files..."
+        rm -f gradle/wrapper/gradle-wrapper.jar
+        
+        echo "Regenerating a fresh, healthy Gradle wrapper..."
+        gradle wrapper
+        
+        echo "Setting executable permissions..."
+        chmod +x ./gradlew
+
+    - name: Compile Production Debug APK
+      run: ./gradlew assembleDebug
+
+    - name: Upload Compiled APK Artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: GitHub actions-App
+        path: "**/build/outputs/apk/debug/*.apk"
